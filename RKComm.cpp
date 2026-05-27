@@ -483,12 +483,12 @@ int CRKUsbComm::RKU_ReadLBA(DWORD dwPos, DWORD dwCount, BYTE* lpBuffer, BYTE byS
 	USHORT wSectorSize;
 	USHORT usSectorLen;
 	wSectorSize = 512;
-	usSectorLen=dwCount;
+	usSectorLen = dwCount;
 
-	InitializeCBW(&cbw, READ_LBA);
+	InitializeCBW(&cbw, READ_SDRAM);
 	cbw.dwCBWTransferLength = dwCount * wSectorSize;
-	cbw.cbwcb.dwAddress = EndianU32_LtoB(dwPos);
-	cbw.cbwcb.usLength = EndianU16_LtoB(usSectorLen);
+	cbw.cbwcb.dwAddress = EndianU32_LtoB(dwPos * wSectorSize);
+	cbw.cbwcb.usLength = EndianU16_LtoB(usSectorLen * wSectorSize);
 	cbw.cbwcb.ucReserved = bySubCode;
 
 	if(!RKU_Write((BYTE *)&cbw, sizeof(CBW)))
@@ -688,6 +688,7 @@ int CRKUsbComm::RKU_TestDeviceReady(DWORD *dwTotal, DWORD *dwCurrent, BYTE bySub
 
 	return ERR_DEVICE_READY;
 }
+
 int CRKUsbComm::RKU_WriteLBA(DWORD dwPos, DWORD dwCount, BYTE* lpBuffer, BYTE bySubCode)
 {
     if ((m_deviceDesc.emUsbType != RKUSB_LOADER) && (m_deviceDesc.emUsbType != RKUSB_MASKROM)) {
@@ -704,11 +705,11 @@ int CRKUsbComm::RKU_WriteLBA(DWORD dwPos, DWORD dwCount, BYTE* lpBuffer, BYTE by
 	usCount = dwCount;
 	DWORD dwTotal = usCount * wSectorSize;
 
-	InitializeCBW(&cbw, WRITE_LBA);
+	InitializeCBW(&cbw, WRITE_SDRAM);
 	cbw.dwCBWTransferLength = dwCount * wSectorSize;
-	cbw.cbwcb.dwAddress = EndianU32_LtoB(dwPos);
-	cbw.cbwcb.usLength = EndianU16_LtoB(usCount);
-	cbw.cbwcb.ucReserved = bySubCode;
+	cbw.cbwcb.dwAddress = EndianU32_LtoB(dwPos * wSectorSize);
+	cbw.cbwcb.usLength = EndianU16_LtoB(usCount * wSectorSize);
+	cbw.cbwcb.ucReserved = 0;(void)bySubCode;
 	if(!RKU_Write( (BYTE *)&cbw, sizeof(CBW))) {
 		return ERR_DEVICE_WRITE_FAILED;
 	}
@@ -729,6 +730,39 @@ int CRKUsbComm::RKU_WriteLBA(DWORD dwPos, DWORD dwCount, BYTE* lpBuffer, BYTE by
 
 	return ERR_SUCCESS;
 }
+
+int CRKUsbComm::RKU_ExecSdram(DWORD dwPos)
+{
+    if ((m_deviceDesc.emUsbType != RKUSB_LOADER) && (m_deviceDesc.emUsbType != RKUSB_MASKROM)) {
+        if (m_log) {
+            m_log->Record("Error:RKU_ExecSdram failed,device not support");
+        }
+        return ERR_DEVICE_NOT_SUPPORT;
+    }
+	CBW cbw;
+	CSW csw;
+
+	InitializeCBW(&cbw, EXECUTE_SDRAM);
+//	InitializeCBW(&cbw, BOGUS_COMMAND);
+	cbw.cbwcb.dwAddress = EndianU32_LtoB(dwPos);
+	cbw.cbwcb.ucReserved = 0xff;
+	if(!RKU_Write( (BYTE *)&cbw, sizeof(CBW))) {
+		return ERR_DEVICE_WRITE_FAILED;
+	}
+
+	if(!RKU_Read( (BYTE *)&csw, sizeof(CSW))) {
+		return ERR_DEVICE_READ_FAILED;
+	}
+
+	if( !UFI_CHECK_SIGN(cbw, csw) )
+		return ERR_CMD_NOTMATCH;
+
+	if(csw.ucCSWStatus == 1)
+		return ERR_FAILED;
+
+	return ERR_SUCCESS;
+}
+
 int CRKUsbComm::RKU_EraseLBA(DWORD dwPos, DWORD dwCount)
 {
     if ((m_deviceDesc.emUsbType != RKUSB_LOADER) && (m_deviceDesc.emUsbType != RKUSB_MASKROM)) {

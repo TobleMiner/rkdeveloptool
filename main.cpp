@@ -18,7 +18,7 @@
 extern const char *szManufName[];
 CRKLog *g_pLogObject=NULL;
 CONFIG_ITEM_VECTOR g_ConfigItemVec;
-#define DEFAULT_RW_LBA 128
+#define DEFAULT_RW_LBA 1
 #define CURSOR_MOVEUP_LINE(n) printf("%c[%dA", 0x1B, n)
 #define CURSOR_DEL_LINE printf("%c[2K", 0x1B)
 #define CURSOR_MOVE_HOME printf("%c[H", 0x1B)
@@ -50,6 +50,7 @@ void usage()
 	printf("ReadLBA:\t\trl  <BeginSec> <SectorLen> <File>\r\n");
 	printf("WriteLBA:\t\twl  <BeginSec> <File>\r\n");
 	printf("WriteLBA:\t\twlx  <PartitionName> <File>\r\n");
+	printf("ExecSdram:\t\tex  <Address>\r\n");
 	printf("WriteGPT:\t\tgpt <gpt partition table>\r\n");
 	printf("WriteParameter:\t\tprm <parameter>\r\n");
 	printf("PrintPartition:\t\tppt \r\n");
@@ -2987,6 +2988,39 @@ Exit_WriteLBA:
 	return bSuccess;
 }
 
+bool exec_sdram(STRUCT_RKDEVICE_DESC &dev, UINT addr)
+{
+	if (!check_device_type(dev, RKUSB_LOADER | RKUSB_MASKROM))
+		return false;
+	CRKUsbComm *pComm = NULL;
+	bool bRet, bSuccess = false;
+	int iRet;
+
+	pComm =  new CRKUsbComm(dev, g_pLogObject, bRet);
+	if (bRet) {
+		iRet = pComm->RKU_ExecSdram(addr);
+		if(ERR_SUCCESS == iRet) {
+			bSuccess = true;
+			printf("Handed off execution to 0x%08x\r\n", addr);
+			goto Exit_ExecSdram;
+		} else {
+			if (g_pLogObject)
+				g_pLogObject->Record("Error: RKU_ExecSdram failed, err=%d", iRet);
+
+			printf("Exec Sdram failed!\r\n");
+			goto Exit_ExecSdram;
+		}
+	} else {
+		printf("Write LBA quit, creating comm object failed!\r\n");
+	}
+Exit_ExecSdram:
+	if (pComm) {
+		delete pComm;
+		pComm = NULL;
+	}
+	return bSuccess;
+}
+
 void split_item(STRING_VECTOR &vecItems, char *pszItems)
 {
 	string strItem;
@@ -3267,6 +3301,18 @@ bool handle_command(int argc, char* argv[], CRKScan *pScan)
 			}
 		} else
 			printf("Parameter of [WL] command is invalid, please check help!\r\n");
+	} else if(strcmp(strCmd.c_str(), "EX") == 0) {
+		if (argc > 2) {
+			UINT addr;
+			char *pszEnd;
+			addr = strtoul(argv[2], &pszEnd, 0);
+			if (*pszEnd) {
+				printf("Invalid address\r\n");
+			} else {
+				bSuccess = exec_sdram(dev, (u32)addr);
+			}
+		} else
+			printf("Parameter of [GPT] command is invalid, please check help!\r\n");
 	} else if(strcmp(strCmd.c_str(), "WLX") == 0) {
 		if (argc == 4) {
 			bRet = read_gpt(dev, master_gpt);
